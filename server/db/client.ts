@@ -5,6 +5,11 @@ import * as schema from "./schema.js";
 
 export const sqlClient = postgres(config.DATABASE_URL, {
   max: 10,
+  // Serverless Postgres (e.g. Neon) suspends idle computes and drops their connections.
+  // Close idle connections first so a request never lands on a dead socket.
+  idle_timeout: 20,
+  max_lifetime: 60 * 10,
+  connect_timeout: 30,
   ssl: config.DATABASE_SSL ? "require" : false,
   onnotice: () => {},
 });
