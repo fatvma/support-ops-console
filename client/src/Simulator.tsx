@@ -48,6 +48,12 @@ export function Simulator({ onOpen }: { onOpen: (id: number) => void }) {
     <main className="simulator">
       <section className="card">
         <h3>Submit a support request as a customer</h3>
+        {cfg.data && !cfg.data.agentAvailable && (
+          <div className="banner warn">
+            No LLM API key is configured on this deployment, so the agent cannot run: every request is escalated as
+            “AI agent unavailable” (the fail-safe). Use the manual proposal panel below to exercise the same backend path.
+          </div>
+        )}
         <label>
           Customer{" "}
           <select value={customerId} onChange={(e) => setCustomerId(Number(e.target.value))}>
@@ -115,7 +121,16 @@ export function Simulator({ onOpen }: { onOpen: (id: number) => void }) {
           Auto-execution policy: cancel while <em>pending</em>; refunds ≤ {money(cfg.data?.autoRefundLimitCents)} on delivered
           orders. Everything else is escalated.
         </p>
-        {cfg.data?.demoReset && (
+        {cfg.data?.demoMode && (
+          <ManualProposal
+            customerId={customerId}
+            onCreated={(ids) => {
+              setSent((s) => [...ids, ...s]);
+              void qc.invalidateQueries();
+            }}
+          />
+        )}
+        {cfg.data?.demoMode && (
           <button
             onClick={async () => {
               if (!confirm("Wipe all requests/refunds and restore the seed data?")) return;
@@ -129,5 +144,66 @@ export function Simulator({ onOpen }: { onOpen: (id: number) => void }) {
         )}
       </section>
     </main>
+  );
+}
+
+/**
+ * Demo-only: calls the same proposeAction() the agent's propose_* tools call (ownership,
+ * guardrails, approval policy, row locks, constraints); only the LLM is skipped.
+ */
+function ManualProposal({ customerId, onCreated }: { customerId: number; onCreated: (ids: number[]) => void }) {
+  const [orderId, setOrderId] = useState("1052");
+  const [type, setType] = useState<"refund" | "cancel" | "replacement">("refund");
+  const [amount, setAmount] = useState("49.99");
+  const [results, setResults] = useState<string[]>([]);
+
+  const fire = async (copies: number) => {
+    const body = {
+      customerId,
+      orderId: Number(orderId),
+      type,
+      ...(type === "refund" ? { amountCents: Math.round(Number(amount) * 100) } : {}),
+    };
+    const out = await Promise.all(Array.from({ length: copies }, () => api.manualProposal(body)));
+    setResults(
+      out.map((r) =>
+        r.ok
+          ? `#${r.body.requestId}: ${r.body.status === "executed" ? "executed" : `awaiting approval (${r.body.approvalReason})`}`
+          : `refused: ${r.body.error?.code}: ${r.body.error?.message}`,
+      ),
+    );
+    onCreated(out.filter((r) => r.ok).map((r) => r.body.requestId as number));
+  };
+
+  return (
+    <div className="manual">
+      <h4>Manual proposal (no LLM)</h4>
+      <p className="muted small">
+        Proposes an action as customer #{customerId} through the exact backend function the agent's tools call. Guardrails,
+        approval policy and concurrency control all apply. Only the model is skipped.
+      </p>
+      <div className="controls">
+        <input value={orderId} onChange={(e) => setOrderId(e.target.value)} size={6} aria-label="order id" />
+        <select value={type} onChange={(e) => setType(e.target.value as typeof type)}>
+          <option value="refund">refund</option>
+          <option value="cancel">cancel</option>
+          <option value="replacement">replacement</option>
+        </select>
+        {type === "refund" && (
+          <input value={amount} onChange={(e) => setAmount(e.target.value)} size={7} aria-label="amount in dollars" />
+        )}
+        <button onClick={() => fire(1)}>Propose</button>
+        <button onClick={() => fire(2)} title="Two identical proposals at the same time">
+          Propose twice simultaneously
+        </button>
+      </div>
+      {results.length > 0 && (
+        <ul className="small">
+          {results.map((r, i) => (
+            <li key={i}>{r}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

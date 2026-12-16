@@ -21,7 +21,7 @@ import {
   supportRequests,
   toolCalls,
 } from "./db/schema.js";
-import { approveAction, audit, rejectAction } from "./domain/actions.js";
+import { approveAction, audit, proposeAction, rejectAction, setRequestStatus } from "./domain/actions.js";
 import { DomainError, type DomainErrorCode } from "./domain/errors.js";
 
 const STATUS_BY_CODE: Partial<Record<DomainErrorCode, number>> = {
@@ -45,6 +45,10 @@ export interface AppDeps {
   llm: LlmClient;
   /** Directory of the built frontend; served at / when present. */
   staticDir?: string;
+  /** Overrides DEMO_MODE (tests). */
+  demoMode?: boolean;
+  /** Overrides the "is an LLM key configured" flag reported to the UI (tests). */
+  agentAvailable?: boolean;
 }
 
 /** Runs the agent for a request; never throws (failures are recorded and escalated by runAgent). */
@@ -286,12 +290,70 @@ export function buildApp(deps: AppDeps) {
     return closed;
   });
 
-  /** Demo-only: wipe and re-seed so reviewers can repeat scenarios. Disabled unless ALLOW_DEMO_RESET=true. */
-  app.get("/api/config", async () => ({ demoReset: config.ALLOW_DEMO_RESET, autoRefundLimitCents: config.AUTO_REFUND_LIMIT_CENTS }));
+  // ---------------- demo-only tools (DEMO_MODE=true) ----------------
+
+  const demoMode = deps.demoMode ?? config.DEMO_MODE;
+  const notFound = (reply: FastifyReply) => reply.status(404).send({ error: { code: "NOT_FOUND", message: "Not found" } });
+
+  app.get("/api/config", async () => ({
+    demoMode,
+    agentAvailable: deps.agentAvailable ?? !!config.ANTHROPIC_API_KEY,
+    autoRefundLimitCents: config.AUTO_REFUND_LIMIT_CENTS,
+  }));
+
+  /** Wipe and re-seed so reviewers can repeat scenarios. */
   app.post("/api/admin/reset-demo", async (_req, reply) => {
-    if (!config.ALLOW_DEMO_RESET) return reply.status(404).send({ error: { code: "NOT_FOUND", message: "Not found" } });
+    if (!demoMode) return notFound(reply);
     await seedDatabase(db);
     return { ok: true };
+  });
+
+  /**
+   * Manual proposal: creates a support request and calls proposeAction() directly, i.e. exactly
+   * what the agent's propose_* tools call, with the same ownership check, guardrails, approval
+   * policy, row locks and constraints. Only the LLM is skipped. Lets reviewers test guardrails,
+   * concurrent refunds and concurrent approvals on a deployment without an LLM API key.
+   */
+  app.post("/api/demo/proposals", async (req, reply) => {
+    if (!demoMode) return notFound(reply);
+    const body = z
+      .object({
+        customerId: z.number().int().positive(),
+        orderId: z.number().int().positive().max(2_147_483_647),
+        type: z.enum(["refund", "cancel", "replacement"]),
+        amountCents: z.number().int().optional(),
+      })
+      .parse(req.body);
+    const [customer] = await db.select().from(customers).where(eq(customers.id, body.customerId));
+    if (!customer) throw new DomainError("INVALID_INPUT", "Unknown customer");
+    const what = body.type === "refund" ? `refund ${body.amountCents ?? "?"} cents on` : `${body.type} for`;
+    const [created] = await db
+      .insert(supportRequests)
+      .values({ customerId: body.customerId, message: `[manual proposal, no LLM] ${what} order ${body.orderId}` })
+      .returning();
+    const ctx = { supportRequestId: created!.id, customerId: body.customerId, agentRunId: null };
+    const base = { orderId: body.orderId, reason: "Manual proposal (demo, no LLM)", requestHumanReview: false };
+    try {
+      const r = await proposeAction(
+        db,
+        ctx,
+        body.type === "refund"
+          ? { ...base, type: "refund", amountCents: body.amountCents ?? 0 }
+          : body.type === "cancel"
+            ? { ...base, type: "cancel" }
+            : { ...base, type: "replacement", skus: [] },
+      );
+      const status = r.status === "pending_approval" ? "escalated" : "resolved";
+      await setRequestStatus(db, created!.id, status, {
+        decision: status,
+        escalationReason: r.status === "pending_approval" ? r.approvalReason : null,
+      });
+      return { requestId: created!.id, ...r };
+    } catch (e) {
+      if (!(e instanceof DomainError)) throw e;
+      await setRequestStatus(db, created!.id, "declined", { decision: "declined", escalationReason: `${e.code}: ${e.message}` });
+      return sendError(reply, e);
+    }
   });
 
   /** Raw tables for reviewers verifying concurrency results. */

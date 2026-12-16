@@ -6,7 +6,22 @@ Reviewers approve or reject proposals in a web dashboard. Safety rules and concu
 enforced by the backend and PostgreSQL, never by the prompt.
 
 - **Live demo:** _see the submission (Render URL)_
+- **Repository:** https://github.com/fatvma/support-ops-console
 - **Design:** [ARCHITECTURE.md](ARCHITECTURE.md) covers the agent boundary, guardrails, concurrency and trade-offs.
+
+> **Status: the live LLM step was left out because of API cost.**
+> Everything is implemented, including the real Claude tool-calling loop (`server/agent/loop.ts`, Anthropic SDK).
+> I did not buy an Anthropic API key, so the agent has not run against the real model, and the public deployment
+> has no key configured. What this means:
+> - The agent loop is covered by tests using a scripted model behind the `LlmClient` interface. The loop,
+>   tool dispatch, validation, guardrails, policy and persistence are all production code; only the model's
+>   choices are scripted. Three live-model tests in `tests/agent.test.ts` run automatically once a key is set.
+> - On the deployment, support requests fail safe: each is escalated as "AI agent unavailable".
+> - To let reviewers exercise guardrails and both concurrency scenarios anyway, demo mode adds a
+>   **manual proposal** path (`POST /api/demo/proposals`, Simulator tab). It calls the same `proposeAction()`
+>   the agent's tools call, with the same ownership checks, guardrails, approval policy, row locks and
+>   constraints. Only the model is skipped.
+> - To enable the agent: set `ANTHROPIC_API_KEY` (locally in `.env`, or on the Render service). No code changes needed.
 
 ## Stack
 
@@ -58,7 +73,7 @@ Without `ANTHROPIC_API_KEY`, the app still runs, and every request is escalated 
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | Model id |
 | `AGENT_MAX_ITERATIONS` | `10` | Model turns per request before escalating |
 | `AUTO_REFUND_LIMIT_CENTS` | `2500` | Max refund that may execute without a human |
-| `ALLOW_DEMO_RESET` | `false` | Enables `POST /api/admin/reset-demo` (demo deployments only) |
+| `DEMO_MODE` | `false` | Demo deployments only: enables `POST /api/admin/reset-demo` and `POST /api/demo/proposals` (manual, LLM-free proposals) |
 | `PORT` | `3000` | HTTP port |
 
 ### Database
@@ -106,14 +121,29 @@ Use the **Customer simulator** tab, then review in **Review queue**. Enter a rev
 | Dan (4) | "Refund order 1053…" + **Send twice simultaneously** | Exactly one refund |
 | Dan | "Refund order 1052…" | Escalated. Open it in two browsers and click Approve in both: one executes, the other gets "already approved by …" |
 
+The table above needs the agent, so it needs `ANTHROPIC_API_KEY`. **Without a key** (the current deployment),
+use the **Manual proposal (no LLM)** panel in the Simulator tab instead. Example manual proposals:
+
+| Customer | Order / type / amount | Expected |
+|---|---|---|
+| Dan (4) | 1053 · refund · 22.00 · **Propose twice simultaneously** | one executed, one `ALREADY_REFUNDED`; one row in `/api/refunds` |
+| Dan (4) | 1052 · refund · 49.99 | awaiting approval. Open it in two browsers, Approve in both: one executes, the other sees "already executed by …" |
+| Alice (1) | 1043 · refund · 100.00 | `REFUND_EXCEEDS_PAYMENT` (paid $89.99) |
+| Bob (2) | 1048 · refund · 10.00 | `ALREADY_REFUNDED` |
+| Alice (1) | 1045 · cancel | `ORDER_ALREADY_SHIPPED` |
+| Alice (1) | 1050 · refund · 10.00 | `ORDER_NOT_FOUND` (Carol's order) |
+| Alice (1) | 99999 · refund · 10.00 | `ORDER_NOT_FOUND` |
+
 ### Verifying concurrency against a deployment
 
 ```bash
-BASE_URL=https://<your-app>.onrender.com npm run demo:concurrency
-curl https://<your-app>.onrender.com/api/refunds          # inspect the refunds table
+BASE_URL=https://<your-app>.onrender.com npm run demo:concurrency            # manual proposals (no LLM needed)
+MODE=agent BASE_URL=https://<your-app>.onrender.com npm run demo:concurrency # through the agent (needs a key)
+curl https://<your-app>.onrender.com/api/refunds                             # inspect the refunds table
 ```
 
-Reset demo data between runs with the **Reset demo data** button (Simulator tab) when `ALLOW_DEMO_RESET=true`.
+The script resets demo data first. You can also use the **Reset demo data** button (Simulator tab); both
+need `DEMO_MODE=true`.
 
 ### API
 
@@ -125,6 +155,8 @@ Reset demo data between runs with the **Reset demo data** button (Simulator tab)
 | POST | `/api/actions/:id/approve` · `/reject` (header `x-reviewer`) | 200, or 409 `ACTION_ALREADY_DECIDED` |
 | POST | `/api/support-requests/:id/close` | close an escalation that has no action |
 | GET | `/api/refunds`, `/api/replacements` | raw tables |
+| POST | `/api/demo/proposals` `{customerId, orderId, type, amountCents?}` | demo mode only: manual proposal via `proposeAction()`, no LLM |
+| POST | `/api/admin/reset-demo` | demo mode only: wipe and re-seed |
 
 ## Deploy (Render)
 
@@ -132,7 +164,8 @@ Reset demo data between runs with the **Reset demo data** button (Simulator tab)
 
 1. Push this repo to GitHub.
 2. Render dashboard → **New → Blueprint** → pick the repo → Apply.
-3. Set `ANTHROPIC_API_KEY` on the `support-ops-console` service (marked `sync: false`).
+3. Optional: set `ANTHROPIC_API_KEY` on the `support-ops-console` service (marked `sync: false`). Without it the
+   app runs, the agent escalates every request as unavailable, and the manual proposal path still works.
 4. On each deploy, the start command runs migrations and seeds an empty DB, then starts the server.
    Health check: `/api/health`.
 

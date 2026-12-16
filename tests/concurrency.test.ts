@@ -104,6 +104,27 @@ describe("7. two simultaneous refund requests → exactly one refund", () => {
     await app2.close();
   });
 
+  it("demo endpoint (no LLM): two simultaneous manual proposals → one 200, one 422, one refund row", async () => {
+    const app = buildApp({ db, llm: new ScriptedLlm(() => message([], "end_turn")), demoMode: true });
+    const fire = () =>
+      app.inject({ method: "POST", url: "/api/demo/proposals", payload: { customerId: DAN, orderId: 1053, type: "refund", amountCents: 2200 } });
+    const results = await race(fire, fire);
+    const res = results.map((r) => (r as PromiseFulfilledResult<Awaited<ReturnType<typeof fire>>>).value);
+    expect(res.map((r) => r.statusCode).sort()).toEqual([200, 422]);
+    expect(res.find((r) => r.statusCode === 422)!.json().error.code).toBe("ALREADY_REFUNDED");
+    expect(await refundRows(1053)).toHaveLength(1);
+    // guardrails apply on this path too
+    const over = await app.inject({ method: "POST", url: "/api/demo/proposals", payload: { customerId: DAN, orderId: 1052, type: "refund", amountCents: 999999 } });
+    expect(over.json().error.code).toBe("REFUND_EXCEEDS_PAYMENT");
+    const notMine = await app.inject({ method: "POST", url: "/api/demo/proposals", payload: { customerId: DAN, orderId: 1043, type: "refund", amountCents: 100 } });
+    expect(notMine.json().error.code).toBe("ORDER_NOT_FOUND");
+    // and the endpoint does not exist outside demo mode
+    const off = buildApp({ db, llm: new ScriptedLlm(() => message([], "end_turn")), demoMode: false });
+    expect((await off.inject({ method: "POST", url: "/api/demo/proposals", payload: {} })).statusCode).toBe(404);
+    await app.close();
+    await off.close();
+  });
+
   it("deterministic interleaving: second refund blocks on the order row lock, then sees the first one's commit", async () => {
     const a = await newRequest(DAN);
     const b = await newRequest(DAN);

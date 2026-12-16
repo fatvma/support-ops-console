@@ -17,8 +17,8 @@ const Env = z.object({
   AGENT_MAX_ITERATIONS: z.coerce.number().int().min(1).max(30).default(10),
   /** Refunds at or below this amount (on delivered orders) may execute without a human. */
   AUTO_REFUND_LIMIT_CENTS: z.coerce.number().int().min(0).default(2500),
-  /** Demo deployments only: exposes POST /api/admin/reset-demo to re-seed the database. */
-  ALLOW_DEMO_RESET: z
+  /** Demo deployments only: enables re-seeding and manual (LLM-free) proposals for reviewers. */
+  DEMO_MODE: z
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),

@@ -35,6 +35,10 @@ The model's only input to it is `request_human_review`, which can make the decis
 looser. Guarded actions execute only in `approveAction()`, which the model cannot reach (it is an HTTP
 endpoint used by reviewers, with the reviewer name sent in a header).
 
+The demo-only manual proposal endpoint (`POST /api/demo/proposals`, off unless `DEMO_MODE=true`) calls the same
+`proposeAction()`, so it is subject to the same boundary. It exists because the deployment runs without an LLM
+API key (see §7).
+
 The final request status is also computed by code (`finalize()` in `loop.ts`), not taken from the model:
 - a pending action means `escalated`, even if the model said "resolved";
 - if the model said "resolved" but every write it tried was refused, the request is `escalated`;
@@ -149,3 +153,9 @@ network. *Trade-off:* no built-in tracing UI or retries beyond the SDK's.
 | Live updates | 2.5 s polling | SSE/WebSockets over Postgres `LISTEN/NOTIFY` |
 | Infra | Render web service + Render Postgres (free tier) | Managed Postgres with PITR + read replica; containers on ECS/Cloud Run; secrets manager |
 | Policy | Constants in `policy.ts` | Policy table / feature flags, per-customer risk signals, four-eyes approval above thresholds |
+| LLM | Loop implemented against the Anthropic SDK; tested with a scripted model. **Not run against the live API: the key was left out because of cost** | Live model with eval suite and regression tests on real transcripts |
+
+**Honest status.** The live-model step was skipped because of API cost. The deployed app has no
+`ANTHROPIC_API_KEY`, so the agent fails safe (every request is escalated as "AI agent unavailable"), and reviewers
+can drive the same backend path through the demo-only manual proposals. Adding a key enables the agent with
+no code changes.

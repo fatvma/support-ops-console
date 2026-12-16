@@ -32,5 +32,5 @@ services:
         value: claude-opus-5-5
       - key: AUTO_REFUND_LIMIT_CENTS
         value: "2500"
-      - key: ALLOW_DEMO_RESET
-        value: "true" # demo deployment: lets reviewers re-seed between test runs
+      - key: DEMO_MODE
+        value: "true" # demo deployment: reset button + manual (LLM-free) proposals for reviewers

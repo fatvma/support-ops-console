@@ -139,7 +139,16 @@ export const api = {
   queue: () => call<QueueRow[]>("/api/support-requests"),
   detail: (id: number) => call<RequestDetail>(`/api/support-requests/${id}`),
   customers: () => call<Customer[]>("/api/customers"),
-  config: () => call<{ demoReset: boolean; autoRefundLimitCents: number }>("/api/config"),
+  config: () => call<{ demoMode: boolean; agentAvailable: boolean; autoRefundLimitCents: number }>("/api/config"),
+  /** Demo-only; returns refusals as data (they are an expected outcome, not an app error). */
+  manualProposal: async (body: Record<string, unknown>) => {
+    const res = await fetch("/api/demo/proposals", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return { ok: res.ok, body: (await res.json()) as Record<string, any> };
+  },
   customerOrders: (id: number) => call<OrderDetail[]>(`/api/customers/${id}/orders`),
   submit: (customerId: number, message: string) =>
     call<{ id: number }>("/api/support-requests", { method: "POST", body: JSON.stringify({ customerId, message }) }),
