@@ -13,8 +13,8 @@ services:
     plan: free
     # --include=dev: NODE_ENV=production is also set at build time, but the build needs TypeScript/Vite.
     buildCommand: npm ci --include=dev && npm run build
-    # Migrations + seed-if-empty run before the server starts (free plan has no pre-deploy hook).
-    startCommand: node dist/server/db/release.js && node dist/server/index.js
+    # npm start = migrations + seed-if-empty, then the server (free plan has no pre-deploy hook).
+    startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION

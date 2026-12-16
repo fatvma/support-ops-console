@@ -80,7 +80,7 @@ Without `ANTHROPIC_API_KEY`, the app still runs, and every request is escalated 
 
 - Schema: `server/db/schema.ts`. Migrations are generated with `npm run db:generate` into `drizzle/`.
 - `npm run db:migrate` applies migrations. `npm run db:seed` **truncates** and reloads demo data.
-- In deployment, `node dist/server/db/release.js` applies migrations and seeds only if the DB is empty.
+- `npm start` first runs `dist/server/db/release.js` (applies migrations, seeds only if the DB is empty), then starts the server. Any host that runs `npm run build` + `npm start` with `DATABASE_URL` (and its own `PORT`) works.
 
 ## Tests
 

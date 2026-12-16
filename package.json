@@ -6,7 +6,7 @@
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite",
     "build": "tsc -p tsconfig.json && vite build",
-    "start": "node dist/server/index.js",
+    "start": "node dist/server/db/release.js && node dist/server/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p client/tsconfig.json --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx server/db/migrate.ts",
@@ -14,7 +14,8 @@
     "db:migrate:prod": "node dist/server/db/migrate.js",
     "db:seed:prod": "node dist/server/db/seed-cli.js",
     "test": "vitest run",
-    "demo:concurrency": "tsx scripts/concurrency-demo.ts"
+    "demo:concurrency": "tsx scripts/concurrency-demo.ts",
+    "start:server": "node dist/server/index.js"
   },
   "license": "MIT",
   "type": "module",
