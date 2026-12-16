@@ -5,7 +5,7 @@ looks up orders with tools, and either executes low-risk actions or escalates th
 Reviewers approve or reject proposals in a web dashboard. Safety rules and concurrency guarantees are
 enforced by the backend and PostgreSQL, never by the prompt.
 
-- **Live demo:** _see the submission (Render URL)_
+- **Live demo:** https://c3p0fuu22j8c7og6v8ku1gq9.sin.prisma.build (Prisma Compute, Singapore, with Neon PostgreSQL)
 - **Repository:** https://github.com/fatvma/support-ops-console
 - **Design:** [ARCHITECTURE.md](ARCHITECTURE.md) covers the agent boundary, guardrails, concurrency and trade-offs.
 
@@ -158,7 +158,11 @@ need `DEMO_MODE=true`.
 | POST | `/api/demo/proposals` `{customerId, orderId, type, amountCents?}` | demo mode only: manual proposal via `proposeAction()`, no LLM |
 | POST | `/api/admin/reset-demo` | demo mode only: wipe and re-seed |
 
-## Deploy (Render)
+## Deploy
+
+The live demo runs on **Prisma Compute** (connected to this GitHub repo; it runs `npm run build` then `npm start`) with a free **Neon** PostgreSQL database. Variables: `DATABASE_URL` (Neon connection string), `DATABASE_SSL=true`, `DEMO_MODE=true`. Any Node host works the same way.
+
+### Alternative: Render
 
 `render.yaml` is a Blueprint: one Node web service and one PostgreSQL instance.
 
