@@ -7,7 +7,7 @@ import { z } from "zod";
 import { runAgent } from "./agent/loop.js";
 import type { LlmClient } from "./agent/llm.js";
 import { config } from "./config.js";
-import type { Db } from "./db/client.js";
+import { type Db, ensureDbConnection } from "./db/client.js";
 import { seedDatabase } from "./db/seed.js";
 import {
   actions,
@@ -99,6 +99,15 @@ export function buildApp(deps: AppDeps) {
     return reply
       .status(500)
       .send({ error: { code: "INTERNAL", message: "Internal server error", ...(typeof code === "string" ? { cause: code } : {}) } });
+  });
+
+  // After an idle gap, make sure the pool has a live connection before handling the request.
+  let lastApiRequest = Date.now();
+  app.addHook("onRequest", async (req) => {
+    if (!req.url.startsWith("/api/")) return;
+    const idle = Date.now() - lastApiRequest > 10_000;
+    lastApiRequest = Date.now();
+    if (idle) await ensureDbConnection(db);
   });
 
   app.get("/api/health", async () => {
