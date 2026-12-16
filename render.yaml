@@ -11,7 +11,8 @@ services:
     name: support-ops-console
     runtime: node
     plan: free
-    buildCommand: npm ci && npm run build
+    # --include=dev: NODE_ENV=production is also set at build time, but the build needs TypeScript/Vite.
+    buildCommand: npm ci --include=dev && npm run build
     # Migrations + seed-if-empty run before the server starts (free plan has no pre-deploy hook).
     startCommand: node dist/server/db/release.js && node dist/server/index.js
     healthCheckPath: /api/health
