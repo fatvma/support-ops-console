@@ -93,7 +93,12 @@ export function buildApp(deps: AppDeps) {
       return reply.status(400).send({ error: { code: "INVALID_INPUT", message: err.issues.map((i) => i.message).join("; ") } });
     }
     app.log.error(err);
-    return reply.status(500).send({ error: { code: "INTERNAL", message: "Internal server error" } });
+    // Expose only a machine code (e.g. a Postgres SQLSTATE or ECONNRESET) to aid diagnosis; never the message.
+    const cause = (err as { cause?: { code?: unknown } }).cause;
+    const code = (err as { code?: unknown }).code ?? cause?.code;
+    return reply
+      .status(500)
+      .send({ error: { code: "INTERNAL", message: "Internal server error", ...(typeof code === "string" ? { cause: code } : {}) } });
   });
 
   app.get("/api/health", async () => {

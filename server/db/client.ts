@@ -10,6 +10,9 @@ export const sqlClient = postgres(config.DATABASE_URL, {
   idle_timeout: 20,
   max_lifetime: 60 * 10,
   connect_timeout: 30,
+  // Pooled endpoints (PgBouncer/Neon "-pooler" URLs, transaction mode) don't support
+  // server-side prepared statements across transactions.
+  prepare: false,
   ssl: config.DATABASE_SSL ? "require" : false,
   onnotice: () => {},
 });
